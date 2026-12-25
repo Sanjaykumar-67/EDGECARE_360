@@ -1,8 +1,17 @@
 # EdgeCare 360 Edge-Cloud Synchronization Design
 
-**Status:** Phase 0 design baseline; no synchronization code implemented.  
-**Pattern:** Transactional Outbox at each hospital edge; idempotent cloud inbox/receipt.  
-**Related:** [HLD](HLD.md), [LLD](LLD.md), [Database](DATABASE.md), [API](API.md).
+**Status:** Implemented in Phase 5 (Edge Outbox & Worker) and Phase 6 (MedSync, Idempotent Inbox, Conflict Management, Global Patient Index & Consent-Controlled Record Exchange).  
+**Pattern:** Transactional Outbox at each hospital edge; idempotent cloud inbox/receipt with exponential backoff, payload hash integrity, version conflict preservation, and dual-verified consent exchange.  
+**Related:** [HLD](HLD.md), [LLD](LLD.md), [Database](DATABASE.md), [API](API.md), [Phase 5 Report](phase%205%20report.md), [Phase 6 Report](phase%206%20report.md).
+
+> [!NOTE]
+> **Implemented Components (Phases 5 & 6):**
+> - Edge migrations: `1700000000003_phase5-edge-sync-outbox.js` (`sync_outbox`, `sync_state`) and `1700000000004_phase6-medsync-edge.js` (versioning/hash/lease/ack columns, `CONFLICT` state, `patient_consents`).
+> - Cloud migrations: `1700000000001_phase5-cloud-sync-ledger.js` (`edge_sync_events` inbox) and `1700000000002_phase6-medsync-cloud.js` (`sync_aggregates`, `sync_conflicts`, `global_patient_index`, `patient_identity_links`, `cloud_consents`, `record_exchange_logs`).
+> - Runtime code: `packages/api-core/src/sync/{outbox.ts, worker.ts, routes.ts}` and UI `apps/web/src/phase6/MedSyncWorkspace.tsx`.
+> - Machine auth: `x-edge-sync-key` using HMAC-SHA256 key derivation (`deriveSyncKey()`), verified with `timingSafeEqual`.
+> - Backoff & Recovery: Bounded exponential backoff with jitter (`computeBackoffSeconds()`), `FOR UPDATE SKIP LOCKED` claiming, 30s leases recovered on restart, manual safe retry for `FAILED` events preserving immutable `event_id`.
+> - Consent Exchange: Cloud checks `cloud_consents` and proxies to the owning edge's `POST /api/v1/edge/internal/exchange-fetch`, which independently re-verifies `patient_consents` before disclosing only permitted categories (`demographics`, `encounters`, `prescriptions`, `appointments`).
 
 ## 1. Goals and Non-Goals
 

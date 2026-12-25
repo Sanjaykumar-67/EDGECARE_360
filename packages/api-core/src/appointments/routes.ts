@@ -5,6 +5,7 @@ import type { Pool } from "pg";
 import type { ServiceConfig } from "../config.js";
 import { getAuth, requireAuth, requireRoles } from "../auth/middleware.js";
 import { writeAudit } from "../auth/audit.js";
+import { enqueueOutboxEvent } from "../sync/outbox.js";
 import type { AuthRole } from "../auth/types.js";
 import { APPOINTMENT_STATUSES, isValidDateRange, transitionsAllowed } from "./logic.js";
 
@@ -427,6 +428,12 @@ export function createAppointmentRouter(pool: Pool, config: ServiceConfig): Rout
         startsAt: localStart,
         durationMinutes: input.durationMinutes
       });
+      await enqueueOutboxEvent(client, config, {
+        entityType: "appointment",
+        entityId: id,
+        eventType: "appointment.created",
+        payload: { departmentId: input.departmentId, startsAt: localStart, durationMinutes: input.durationMinutes, status: "SCHEDULED" }
+      });
       await client.query("COMMIT");
       response.status(201).json({ appointment: result.rows[0] });
     } catch (error) {
@@ -596,6 +603,12 @@ export function createAppointmentRouter(pool: Pool, config: ServiceConfig): Rout
         endsAt: input.endsAt,
         status: input.status
       });
+      await enqueueOutboxEvent(client, config, {
+        entityType: "doctor_availability",
+        entityId: id,
+        eventType: "doctor_availability.created",
+        payload: { departmentId: input.departmentId, weekday: input.weekday, status: input.status }
+      });
       await client.query("COMMIT");
       response.status(201).json({ availability: inserted.rows[0] });
     } catch (error) {
@@ -683,6 +696,12 @@ export function createAppointmentRouter(pool: Pool, config: ServiceConfig): Rout
         endsAt: nextEnd,
         status: nextStatus
       });
+      await enqueueOutboxEvent(client, config, {
+        entityType: "doctor_availability",
+        entityId: availabilityId,
+        eventType: "doctor_availability.updated",
+        payload: { departmentId: nextDept, weekday: nextWeekday, status: nextStatus }
+      });
       await client.query("COMMIT");
       response.json({ availability: updated.rows[0] });
     } catch (error) {
@@ -716,6 +735,12 @@ export function createAppointmentRouter(pool: Pool, config: ServiceConfig): Rout
         return;
       }
       await writeAudit(client, context, "doctor_availability.deactivated", "doctor_availability", availabilityId, "success", request.id, { doctorId });
+      await enqueueOutboxEvent(client, config, {
+        entityType: "doctor_availability",
+        entityId: availabilityId,
+        eventType: "doctor_availability.deactivated",
+        payload: { status: "inactive" }
+      });
       await client.query("COMMIT");
       response.status(204).end();
     } catch (error) {
@@ -771,6 +796,12 @@ export function createAppointmentRouter(pool: Pool, config: ServiceConfig): Rout
         from: current.rows[0].status,
         to: input.status,
         ...(input.reason && { reason: input.reason })
+      });
+      await enqueueOutboxEvent(client, config, {
+        entityType: "appointment",
+        entityId: appointmentId,
+        eventType: "appointment.status_changed",
+        payload: { from: current.rows[0].status, to: input.status }
       });
       await client.query("COMMIT");
       response.json({ appointment: result.rows[0] });
@@ -845,6 +876,12 @@ export function createAppointmentRouter(pool: Pool, config: ServiceConfig): Rout
         from: appointment.status,
         to: "CANCELLED",
         reason: input.reason
+      });
+      await enqueueOutboxEvent(client, config, {
+        entityType: "appointment",
+        entityId: appointmentId,
+        eventType: "appointment.cancelled",
+        payload: { from: appointment.status, to: "CANCELLED" }
       });
       await client.query("COMMIT");
       response.json({ appointment: updated.rows[0] });

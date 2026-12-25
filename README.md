@@ -148,6 +148,23 @@ The web app can run directly with `npm run dev:web` (Vite listens on port 5173).
 - **A node must not access another hospital's DB:** the DBs are not published and each is on a separate internal Compose network. Avoid attaching a DB to a shared network or using a shared application DB user.
 - **Container logs:** use `docker compose logs -f <service>`; for a shell-free status snapshot use `docker compose ps`.
 
+## Phase 5 Edge Computing & Offline Architecture
+
+Each hospital edge server (`hospital-a-edge`, `hospital-b-edge`, `hospital-c-edge`) runs as an independent instance of `@edgecare/edge-server` connected strictly to its own private PostgreSQL database (`hospital-a-db`, `hospital-b-db`, `hospital-c-db`) on separate internal Docker networks.
+
+- **Transactional Outbox (`sync_outbox` & `sync_state`)**: Every local patient registration/update, EHR mutation, appointment booking/status change/cancellation, and doctor availability change atomically writes a non-PHI metadata event to the local `sync_outbox` table inside the same PostgreSQL transaction.
+- **Background Sync Worker (`EdgeSyncWorker`)**: Probes `${CLOUD_API_URL}/api/v1/health` periodically, updates `sync_state` (`ONLINE` / `OFFLINE`), and when online forwards pending event envelopes to `POST /api/v1/sync/events` on `cloud-api`.
+- **Cloud Metadata Ledger (`edge_sync_events`)**: Stores idempotent synchronization metadata only (`event_id`, `hospital_id`, `edge_node_id`, `entity_type`, `entity_id`, `event_type`, `metadata_summary`, timestamps). **No patient or appointment clinical records are stored in the cloud database.**
+- **Offline Autonomy**: When `cloud-api` is stopped, Hospital A/B/C edge servers continue processing local patient registration, local EHR reads, and appointment workflows autonomously. Events remain safely `PENDING` in the local outbox until cloud connectivity resumes.
+- **Edge Sync UI**: Authenticated hospital users see live node identity, `ONLINE`/`OFFLINE` indicator, pending event count, and the `Edge & sync` dashboard distinguishing **Local · Pending sync** from **Cloud-confirmed** events.
+
+Edge sync endpoints (edge servers only):
+- `GET /api/v1/edge/status` — Node identity, connectivity state, and outbox counts.
+- `GET /api/v1/edge/outbox` — Local synchronization queue (staff only, paginated & filterable).
+- `POST /api/v1/edge/sync-now` — Trigger immediate connectivity probe & outbox drain (`hospital_admin`).
+
+See [Phase 5 Report](docs/phase%205%20report.md) for architecture details and live offline-mode demonstration results.
+
 ## Phase 1 and Phase 2 verification status
 
 Phase 2 does not implement patient records, appointments, or clinical functionality. See the Phase 2 report for focused builds and API tests run, and the remaining DB-backed role, token-expiry, cross-hospital, and CRUD checks. Docker acceptance must be run with Docker Desktop active; the Phase 1 host-port acceptance issue remains separate and unresolved.

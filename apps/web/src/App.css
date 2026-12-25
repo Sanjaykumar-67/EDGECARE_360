@@ -1233,3 +1233,38 @@
   color: #60736b;
   line-height: 1.5;
 }
+
+/* Phase 5 Edge Computing & Sync Dashboard */
+.edge-sync-workspace { display: grid; gap: 14px; }
+.edge-identity-panel { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px; flex-wrap: wrap; }
+.edge-identity-main { display: flex; align-items: center; gap: 14px; }
+.edge-node-icon { width: 44px; height: 44px; border-radius: 10px; background: #eaf4ef; color: #1d725f; display: grid; place-items: center; }
+.edge-meta-ids { color: #72847b; font-size: 12px; margin-top: 3px; }
+.edge-meta-ids code { background: #f2f6f4; padding: 1px 5px; border-radius: 4px; font-size: 11px; }
+.edge-identity-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.edge-timestamps-panel { padding: 14px 16px; }
+.metric-timestamp { font-size: 18px !important; }
+.connectivity-badge { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 99px; font-size: 11px; font-weight: 700; letter-spacing: 0.03em; border: 1px solid transparent; cursor: pointer; }
+.connectivity-online { background: #edf7f1; color: #1d725f; border-color: #9bc8ba; }
+.connectivity-offline { background: #fbf1ec; color: #9c4b27; border-color: #e4b69f; }
+.connectivity-unknown { background: #f1f4f2; color: #60736b; border-color: #d5ddd9; }
+.offline-alert-card { display: flex; align-items: flex-start; gap: 12px; padding: 13px 15px; border-radius: 9px; background: #fdf4ee; border: 1px solid #e4b69f; color: #8c3f1e; font-size: 13px; }
+.offline-alert-card p { margin: 4px 0 0; font-size: 12px; line-height: 1.45; }
+.offline-global-banner { align-items: center; margin-bottom: 12px; padding: 10px 14px; }
+.outbox-tag-pending { color: #987135; background: #fbf5e8; }
+.outbox-tag-processing { color: #426f98; background: #edf4fa; }
+.outbox-tag-synced { color: #1d725f; background: #edf7f1; }
+.outbox-tag-failed { color: #a1544a; background: #fbefed; }
+.outbox-error { display: block; color: #a1544a; font-size: 11px; margin-top: 2px; }
+
+/* Phase 6 MedSync */
+.conflict-card { border: 1px solid #e4b69f; background: #fffaf7; border-radius: 8px; padding: 12px; display: grid; gap: 10px; }
+.conflict-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; color: #8c3f1e; }
+.conflict-head strong { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+.conflict-compare { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.conflict-compare pre, .shared-record-box pre { background: #f4f7f5; border: 1px solid #dde7e1; border-radius: 6px; padding: 10px; font-size: 11px; overflow-x: auto; max-height: 220px; }
+.scope-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.shared-record-box { margin-top: 14px; border: 1px solid #9bc8ba; background: #f2f9f6; border-radius: 8px; padding: 12px; display: grid; gap: 8px; }
+.shared-record-box h3 { margin: 0; color: #1d725f; font-size: 14px; }
+.outbox-tag-conflict { color: #8c3f1e; background: #fdf4ee; }
+@media (max-width: 780px) { .conflict-compare { grid-template-columns: 1fr; } }

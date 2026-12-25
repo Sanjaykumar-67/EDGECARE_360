@@ -7,6 +7,7 @@ import type { Pool } from "pg";
 import type { ServiceConfig } from "../config.js";
 import { getAuth, requireAuth, requireRoles } from "../auth/middleware.js";
 import { writeAudit } from "../auth/audit.js";
+import { computePatientMatchKey, enqueueOutboxEvent } from "../sync/outbox.js";
 
 const patientCreate = z.object({
   firstName: z.string().trim().min(1).max(80),
@@ -98,6 +99,21 @@ export function createPatientRouter(pool: Pool, config: ServiceConfig): Router {
             [id,hospitalId,patientIdentifier,input.firstName,input.lastName,input.dateOfBirth ?? null,input.gender ?? "unknown",input.phone ?? null,input.email ?? null,input.address ?? null,input.bloodGroup ?? null,context.user.id]);
           await client.query(`INSERT INTO patient_history (id,hospital_id,patient_id,field_name,new_value,changed_by,request_id) VALUES ($1,$2,$3,'registration',NULL,$4,$5)`, [randomUUID(),hospitalId,id,context.user.id,request.id]);
           await writeAudit(client, context, "patient.registered", "patient", id, "success", request.id, { patientIdentifier });
+          await enqueueOutboxEvent(client, config, {
+            entityType: "patient",
+            entityId: id,
+            eventType: "patient.registered",
+            recordVersion: 1,
+            baseVersion: 0,
+            payload: {
+              patientIdentifier,
+              status: "active",
+              displayInitials: `${input.firstName[0] ?? ""}${input.lastName[0] ?? ""}`.toUpperCase(),
+              birthYear: input.dateOfBirth ? Number(input.dateOfBirth.slice(0, 4)) : null,
+              gender: input.gender ?? "unknown",
+              matchKey: computePatientMatchKey({ dateOfBirth: input.dateOfBirth, gender: input.gender, phone: input.phone, email: input.email })
+            }
+          });
           await client.query("COMMIT");
           response.status(201).json({ patient: inserted.rows[0] });
           return;
@@ -134,6 +150,22 @@ export function createPatientRouter(pool: Pool, config: ServiceConfig): Router {
         if (String(oldValue ?? "") !== String(newValue ?? "")) await client.query("INSERT INTO patient_history (id,hospital_id,patient_id,field_name,old_value,new_value,changed_by,request_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)", [randomUUID(),hospitalId,request.params.patientId,field,oldValue == null ? null : String(oldValue),newValue == null ? null : String(newValue),context.user.id,request.id]);
       }
       await writeAudit(client, context, "patient.updated", "patient", request.params.patientId, "success", request.id);
+      await enqueueOutboxEvent(client, config, {
+        entityType: "patient",
+        entityId: request.params.patientId,
+        eventType: "patient.updated",
+        recordVersion: Number(result.rows[0].version),
+        baseVersion: Number(old.rows[0].version),
+        payload: {
+          patientIdentifier: result.rows[0].patient_identifier,
+          status: result.rows[0].status,
+          version: result.rows[0].version,
+          displayInitials: `${input.firstName[0] ?? ""}${input.lastName[0] ?? ""}`.toUpperCase(),
+          birthYear: input.dateOfBirth ? Number(input.dateOfBirth.slice(0, 4)) : null,
+          gender: input.gender ?? "unknown",
+          matchKey: computePatientMatchKey({ dateOfBirth: input.dateOfBirth, gender: input.gender, phone: input.phone, email: input.email })
+        }
+      });
       await client.query("COMMIT"); response.json({ patient: result.rows[0] });
     } catch (error) { await client.query("ROLLBACK").catch(() => undefined); next(error); } finally { client.release(); }
   });
@@ -163,6 +195,7 @@ export function createPatientRouter(pool: Pool, config: ServiceConfig): Router {
       const result=await client.query(`INSERT INTO encounters (id,hospital_id,patient_id,doctor_id,department_id,encounter_type,chief_complaint,doctor_notes,diagnosis,created_by,updated_by)
         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$10) RETURNING *`,[id,hospitalId,request.params.patientId,input.doctorId??context.user.id,input.departmentId??null,input.encounterType,input.chiefComplaint??null,input.doctorNotes??null,input.diagnosis??null,context.user.id]);
       await writeAudit(client,context,"encounter.created","encounter",id,"success",request.id,{patientId:request.params.patientId});
+      await enqueueOutboxEvent(client, config, { entityType: "encounter", entityId: id, eventType: "encounter.created", payload: { encounterType: input.encounterType, status: "open" } });
       await client.query("COMMIT"); response.status(201).json({encounter:result.rows[0]});
     } catch(error){await client.query("ROLLBACK").catch(()=>undefined);next(error);} finally{client.release();}
   });
@@ -175,7 +208,9 @@ export function createPatientRouter(pool: Pool, config: ServiceConfig): Router {
       if(input.encounterId){const encounter=await client.query("SELECT id FROM encounters WHERE id=$1 AND patient_id=$2 AND hospital_id=$3",[input.encounterId,request.params.patientId,hospitalId]);if(!encounter.rowCount){await client.query("ROLLBACK");response.status(404).json({error:{code:"INVALID_ENCOUNTER",message:"Encounter not found for patient",requestId:request.id}});return;}}
       const id=randomUUID();const result=await client.query(`INSERT INTO prescriptions (id,hospital_id,patient_id,encounter_id,doctor_id,instructions,created_by) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,[id,hospitalId,request.params.patientId,input.encounterId??null,context.user.id,input.instructions??null,context.user.id]);
       for(const item of input.items)await client.query("INSERT INTO prescription_items (id,hospital_id,prescription_id,medicine_name,dosage,frequency,duration,instructions) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",[randomUUID(),hospitalId,id,item.medicineName,item.dosage,item.frequency,item.duration,item.instructions??null]);
-      await writeAudit(client,context,"prescription.created","prescription",id,"success",request.id,{patientId:request.params.patientId});await client.query("COMMIT");response.status(201).json({prescription:result.rows[0]});
+      await writeAudit(client,context,"prescription.created","prescription",id,"success",request.id,{patientId:request.params.patientId});
+      await enqueueOutboxEvent(client, config, { entityType: "prescription", entityId: id, eventType: "prescription.created", payload: { itemCount: input.items.length } });
+      await client.query("COMMIT");response.status(201).json({prescription:result.rows[0]});
     }catch(error){await client.query("ROLLBACK").catch(()=>undefined);next(error);}finally{client.release();}
   });
 
@@ -188,7 +223,9 @@ export function createPatientRouter(pool: Pool, config: ServiceConfig): Router {
       const id=randomUUID();const storageKey=`${hospitalId}/${request.params.patientId}/${id}/${basename(input.fileName).replace(/[^a-zA-Z0-9_.-]/g,"_")}`;
       const result=await client.query(`INSERT INTO lab_reports (id,hospital_id,patient_id,encounter_id,title,report_type,mime_type,size_bytes,storage_key,uploaded_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id,hospital_id,patient_id,encounter_id,title,report_type,mime_type,size_bytes,created_at`,[id,hospitalId,request.params.patientId,input.encounterId??null,input.title,input.reportType,input.mimeType,content?.length??0,storageKey,context.user.id]);
       if(content){const dir=join(process.env.LAB_REPORT_DIR||"/tmp/edgecare-lab-reports",hospitalId,request.params.patientId);await mkdir(dir,{recursive:true,mode:0o700});await writeFile(join(dir,`${id}-${basename(input.fileName).replace(/[^a-zA-Z0-9_.-]/g,"_")}`),content,{mode:0o600});}
-      await writeAudit(client,context,"lab_report.uploaded","lab_report",id,"success",request.id,{patientId:request.params.patientId,mimeType:input.mimeType,sizeBytes:content?.length??0});await client.query("COMMIT");response.status(201).json({labReport:result.rows[0]});
+      await writeAudit(client,context,"lab_report.uploaded","lab_report",id,"success",request.id,{patientId:request.params.patientId,mimeType:input.mimeType,sizeBytes:content?.length??0});
+      await enqueueOutboxEvent(client, config, { entityType: "lab_report", entityId: id, eventType: "lab_report.uploaded", payload: { reportType: input.reportType, mimeType: input.mimeType, sizeBytes: content?.length ?? 0 } });
+      await client.query("COMMIT");response.status(201).json({labReport:result.rows[0]});
     }catch(error){await client.query("ROLLBACK").catch(()=>undefined);next(error);}finally{client.release();}
   });
 
@@ -197,7 +234,7 @@ export function createPatientRouter(pool: Pool, config: ServiceConfig): Router {
   });
 
   router.post("/:patientId/discharge-summaries", ...clinicalWriter, async (request,response,next)=>{
-    const client=await pool.connect();try{const input=dischargeInput.parse(request.body);const context=getAuth(response);await client.query("BEGIN");const patient=await client.query("SELECT id FROM patients WHERE id=$1 AND hospital_id=$2",[request.params.patientId,hospitalId]);if(!patient.rowCount){await client.query("ROLLBACK");response.status(404).json({error:{code:"NOT_FOUND",message:"Patient not found",requestId:request.id}});return;}if(input.encounterId){const encounter=await client.query("SELECT id FROM encounters WHERE id=$1 AND patient_id=$2 AND hospital_id=$3",[input.encounterId,request.params.patientId,hospitalId]);if(!encounter.rowCount){await client.query("ROLLBACK");response.status(404).json({error:{code:"INVALID_ENCOUNTER",message:"Encounter not found for patient",requestId:request.id}});return;}}const id=randomUUID();const result=await client.query(`INSERT INTO discharge_summaries (id,hospital_id,patient_id,encounter_id,doctor_id,summary,discharge_instructions,follow_up,created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,[id,hospitalId,request.params.patientId,input.encounterId??null,context.user.id,input.summary,input.dischargeInstructions??null,input.followUp??null,context.user.id]);await writeAudit(client,context,"discharge_summary.created","discharge_summary",id,"success",request.id,{patientId:request.params.patientId});await client.query("COMMIT");response.status(201).json({dischargeSummary:result.rows[0]});}catch(error){await client.query("ROLLBACK").catch(()=>undefined);next(error);}finally{client.release();}
+    const client=await pool.connect();try{const input=dischargeInput.parse(request.body);const context=getAuth(response);await client.query("BEGIN");const patient=await client.query("SELECT id FROM patients WHERE id=$1 AND hospital_id=$2",[request.params.patientId,hospitalId]);if(!patient.rowCount){await client.query("ROLLBACK");response.status(404).json({error:{code:"NOT_FOUND",message:"Patient not found",requestId:request.id}});return;}if(input.encounterId){const encounter=await client.query("SELECT id FROM encounters WHERE id=$1 AND patient_id=$2 AND hospital_id=$3",[input.encounterId,request.params.patientId,hospitalId]);if(!encounter.rowCount){await client.query("ROLLBACK");response.status(404).json({error:{code:"INVALID_ENCOUNTER",message:"Encounter not found for patient",requestId:request.id}});return;}}const id=randomUUID();const result=await client.query(`INSERT INTO discharge_summaries (id,hospital_id,patient_id,encounter_id,doctor_id,summary,discharge_instructions,follow_up,created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,[id,hospitalId,request.params.patientId,input.encounterId??null,context.user.id,input.summary,input.dischargeInstructions??null,input.followUp??null,context.user.id]);await writeAudit(client,context,"discharge_summary.created","discharge_summary",id,"success",request.id,{patientId:request.params.patientId});await enqueueOutboxEvent(client, config, { entityType: "discharge_summary", entityId: id, eventType: "discharge_summary.created", payload: { discharged: true } });await client.query("COMMIT");response.status(201).json({dischargeSummary:result.rows[0]});}catch(error){await client.query("ROLLBACK").catch(()=>undefined);next(error);}finally{client.release();}
   });
 
   return router;

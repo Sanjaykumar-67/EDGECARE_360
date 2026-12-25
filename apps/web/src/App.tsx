@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import {
-  Activity, Building2, CalendarDays, ChevronDown, ChevronRight, Cloud, HeartPulse,
-  Hospital, LayoutDashboard, LogOut, Menu, Server, ShieldCheck, Users, X,
+  Activity, Building2, CalendarDays, ChevronDown, ChevronRight, Cloud, CloudOff, HeartPulse,
+  Hospital, LayoutDashboard, LogOut, Menu, RefreshCw, Server, ShieldCheck, Users, X,
 } from 'lucide-react'
 import './App.css'
 import UnifiedPhaseContent from './UnifiedPages'
@@ -9,7 +9,8 @@ import UnifiedPhaseContent from './UnifiedPages'
 type Role = 'super_admin' | 'hospital_admin' | 'doctor' | 'nurse' | 'receptionist' | 'patient'
 type AuthUser = { id: string; email: string; fullName: string; role: Role; hospitalId?: string; departmentId?: string | null }
 type TokenBundle = { accessToken: string; user: AuthUser }
-type Page = 'infrastructure' | 'appointments' | 'patients' | 'dashboard' | 'hospitals' | 'hospital-details' | 'departments' | 'staff' | 'roles' | 'edges'
+type Page = 'infrastructure' | 'edge-sync' | 'medsync' | 'appointments' | 'patients' | 'dashboard' | 'hospitals' | 'hospital-details' | 'departments' | 'staff' | 'roles' | 'edges'
+type EdgeConnectivity = { connectivityStatus: 'ONLINE' | 'OFFLINE' | 'UNKNOWN'; outbox: { pending: number; synced: number; failed: number } }
 
 const cloudApi = import.meta.env.VITE_CLOUD_API_URL ?? 'http://localhost:5173/cloud'
 const edgeApis = [
@@ -18,7 +19,7 @@ const edgeApis = [
   { id: 'c', name: 'Hospital C', url: import.meta.env.VITE_HOSPITAL_C_API_URL ?? 'http://localhost:5173/hospital-c', hospitalName: 'Hillview Hospital' },
 ]
 const monitoredServices = [{ name: 'Cloud API', url: cloudApi }, ...edgeApis.map((edge) => ({ name: edge.name, url: edge.url }))]
-const labels: Record<Page, string> = { infrastructure: 'Infrastructure status', appointments: 'Appointments', patients: 'Patient management', dashboard: 'Overview', hospitals: 'Hospital directory', 'hospital-details': 'Hospital profile', departments: 'Departments', staff: 'Staff accounts', roles: 'Roles & permissions', edges: 'Edge nodes' }
+const labels: Record<Page, string> = { infrastructure: 'Infrastructure status', 'edge-sync': 'Edge & sync status', medsync: 'MedSync & exchange', appointments: 'Appointments', patients: 'Patient management', dashboard: 'Overview', hospitals: 'Hospital directory', 'hospital-details': 'Hospital profile', departments: 'Departments', staff: 'Staff accounts', roles: 'Roles & permissions', edges: 'Edge nodes' }
 const roleNames: Record<Role, string> = { super_admin: 'Super Admin', hospital_admin: 'Hospital Admin', doctor: 'Doctor', nurse: 'Nurse', receptionist: 'Receptionist', patient: 'Patient' }
 
 async function apiRequest<T>(baseUrl: string, path: string, token?: string, init: RequestInit = {}): Promise<T> {
@@ -44,6 +45,7 @@ function App() {
   const [error, setError] = useState('')
   const [mobileMenu, setMobileMenu] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [edgeStatus, setEdgeStatus] = useState<EdgeConnectivity | null>(null)
 
   const acceptSession = (result: TokenBundle, baseUrl: string) => {
     setSession(result)
@@ -74,6 +76,19 @@ function App() {
     return () => { mounted = false }
   }, [])
 
+  useEffect(() => {
+    if (!session || session.user.role === 'super_admin') { setEdgeStatus(null); return }
+    let alive = true
+    const poll = () => {
+      void apiRequest<EdgeConnectivity>(hospitalApi.url, '/edge/status', session.accessToken)
+        .then((res) => { if (alive) setEdgeStatus(res) })
+        .catch(() => { if (alive) setEdgeStatus(null) })
+    }
+    poll()
+    const timer = window.setInterval(poll, 10000)
+    return () => { alive = false; window.clearInterval(timer) }
+  }, [session, hospitalApi.url])
+
   const onLogin = (result: TokenBundle, baseUrl: string) => acceptSession(result, baseUrl)
   const navigate = (next: Page) => { setPage(next); setMobileMenu(false); setError('') }
 
@@ -98,6 +113,8 @@ function App() {
           {isSuperAdmin && <NavButton icon={<Activity size={17} />} label="Infrastructure" active={page === 'infrastructure'} onClick={() => navigate('infrastructure')} />}
           {isSuperAdmin && <NavButton icon={<Building2 size={17} />} label="Hospitals" active={page === 'hospitals' || page === 'hospital-details'} onClick={() => navigate('hospitals')} />}
           {!isSuperAdmin && <NavButton icon={<CalendarDays size={17} />} label="Appointments" active={page === 'appointments'} onClick={() => navigate('appointments')} />}
+          {!isSuperAdmin && <NavButton icon={<RefreshCw size={17} />} label="Edge & sync" active={page === 'edge-sync'} onClick={() => navigate('edge-sync')} />}
+          {!isSuperAdmin && session.user.role !== 'patient' && <NavButton icon={<Cloud size={17} />} label="MedSync exchange" active={page === 'medsync'} onClick={() => navigate('medsync')} />}
           {!isSuperAdmin && session.user.role !== 'patient' && <>
             <NavButton icon={<Building2 size={17} />} label="Departments" active={page === 'departments'} onClick={() => navigate('departments')} />
             <NavButton icon={<Users size={17} />} label="Staff accounts" active={page === 'staff'} onClick={() => navigate('staff')} />
@@ -114,8 +131,9 @@ function App() {
       </aside>
       {mobileMenu && <button className="menu-backdrop" onClick={()=>setMobileMenu(false)} aria-label="Close menu"/>}
       <main className="admin-main">
-        <header className="admin-topbar"><div className="topbar-crumb"><button className="mobile-open icon-plain" aria-label="Open menu" onClick={()=>setMobileMenu(true)}><Menu size={19}/></button><span>EdgeCare 360</span><ChevronRight size={14}/><strong>{title}</strong></div><div className="topbar-right"><span className="api-mode"><span/> {isSuperAdmin?'Cloud control plane':`${hospitalApi.name} local edge`}</span></div></header>
+        <header className="admin-topbar"><div className="topbar-crumb"><button className="mobile-open icon-plain" aria-label="Open menu" onClick={()=>setMobileMenu(true)}><Menu size={19}/></button><span>EdgeCare 360</span><ChevronRight size={14}/><strong>{title}</strong></div><div className="topbar-right">{!isSuperAdmin && edgeStatus && <button className={`connectivity-badge connectivity-${edgeStatus.connectivityStatus.toLowerCase()}`} onClick={() => navigate('edge-sync')} title="View edge synchronization status">{edgeStatus.connectivityStatus === 'ONLINE' ? <Cloud size={13}/> : <CloudOff size={13}/>} {edgeStatus.connectivityStatus}{edgeStatus.outbox.pending > 0 ? ` · ${edgeStatus.outbox.pending} pending` : ''}</button>}<span className="api-mode"><span/> {isSuperAdmin?'Cloud control plane':`${hospitalApi.name} local edge`}</span></div></header>
         <div className="admin-content">
+          {!isSuperAdmin && edgeStatus?.connectivityStatus === 'OFFLINE' && <div className="offline-alert-card offline-global-banner"><CloudOff size={17}/><span><strong>Offline mode:</strong> Cloud unreachable. Local {hospitalApi.name} operations continue and queue safely ({edgeStatus.outbox.pending} pending sync).</span></div>}
           <div className="content-heading"><div><div className="eyebrow-label">{isSuperAdmin?'PLATFORM ADMINISTRATION':'HOSPITAL OPERATIONS'}</div><h1>{title}</h1><p>{pageDescription(page,isSuperAdmin)}</p></div><span className="phase-chip">UNIFIED</span></div>
           {error&&<div className="error-banner"><span>{error}</span><button className="icon-plain" onClick={()=>setError('')}>×</button></div>}
           <UnifiedPhaseContent page={page} session={session} apiUrl={currentApi} setError={setError} services={monitoredServices}/>
@@ -126,7 +144,7 @@ function App() {
   )
 }
 
-function pageDescription(page:Page,superAdmin:boolean){const copy:Record<Page,string>={infrastructure:'Cloud and hospital edge connectivity, database readiness and node status.',appointments:'Book, review and manage hospital-local doctor schedules.',patients:'Manage local patient profiles, encounters, prescriptions and clinical history.',dashboard:superAdmin?'Platform access and registered edge infrastructure.':'Manage accounts and configuration for your hospital edge.',hospitals:'Register hospitals and manage their central registry status.','hospital-details':'Hospital registry information and connected edge nodes.',departments:'Maintain the departments available at this hospital.',staff:'Create staff accounts and manage their assigned role and department.',roles:'Review the hospital role and permission matrix.',edges:'Register edge nodes and review their current lifecycle status.'};return copy[page]}
+function pageDescription(page:Page,superAdmin:boolean){const copy:Record<Page,string>={infrastructure:'Cloud and hospital edge connectivity, database readiness and node status.','edge-sync':'Local edge node identity, cloud connectivity status and transactional synchronization outbox.',medsync:'Cross-hospital MPI search, consent-controlled record exchange, sync queue and version conflict review.',appointments:'Book, review and manage hospital-local doctor schedules.',patients:'Manage local patient profiles, encounters, prescriptions and clinical history.',dashboard:superAdmin?'Platform access and registered edge infrastructure.':'Manage accounts and configuration for your hospital edge.',hospitals:'Register hospitals and manage their central registry status.','hospital-details':'Hospital registry information and connected edge nodes.',departments:'Maintain the departments available at this hospital.',staff:'Create staff accounts and manage their assigned role and department.',roles:'Review the hospital role and permission matrix.',edges:'Register edge nodes and review their current lifecycle status.'};return copy[page]}
 
 function NavButton({icon,label,active,onClick}:{icon:React.ReactNode;label:string;active:boolean;onClick:()=>void}){return <button className={`admin-nav-item ${active?'admin-nav-active':''}`} onClick={onClick}>{icon}<span>{label}</span>{active&&<span className="nav-current-mark"/>}</button>}
 

@@ -13,10 +13,14 @@ import { createAuthRouter } from "./auth/index.js";
 import { createCloudAdminRouter, createEdgeAdminRouter } from "./admin/index.js";
 import { createPatientRouter } from "./patients/routes.js";
 import { createAppointmentRouter } from "./appointments/routes.js";
+import { EdgeSyncWorker } from "./sync/worker.js";
+import { createCloudSyncRouter, createEdgeSyncRouter } from "./sync/routes.js";
+import { createHospitalFlowRouter } from "./hospitalflow/routes.js";
 
 export interface ApiInstance {
   app: express.Express;
   pool: Pool;
+  syncWorker?: EdgeSyncWorker;
 }
 
 export function createApi(config: ServiceConfig): ApiInstance {
@@ -96,10 +100,17 @@ export function createApi(config: ServiceConfig): ApiInstance {
     response.status(validated.status === "ok" ? 200 : 503).json(validated);
   });
 
+  const syncWorker = config.role === "edge" ? new EdgeSyncWorker(pool, config, logger) : undefined;
   app.use("/api/v1/auth", createAuthRouter({ pool, config }));
   app.use(config.role === "cloud" ? "/api/v1" : "/api/v1/admin", config.role === "cloud" ? createCloudAdminRouter(pool, config) : createEdgeAdminRouter(pool, config));
   app.use(config.role === "edge" ? "/api/v1/patients" : "/__disabled_patient_routes", config.role === "edge" ? createPatientRouter(pool, config) : (_request, _response, next) => next());
   app.use(config.role === "edge" ? "/api/v1" : "/__disabled_appointment_routes", config.role === "edge" ? createAppointmentRouter(pool, config) : (_request, _response, next) => next());
+  if (config.role === "edge" && syncWorker) {
+    app.use("/api/v1/edge", createEdgeSyncRouter(pool, config, syncWorker));
+    app.use("/api/v1/hospitalflow", createHospitalFlowRouter(pool, config));
+  } else {
+    app.use("/api/v1/sync", createCloudSyncRouter(pool, config));
+  }
 
   app.use((_request, response) => {
     response.status(404).json({
@@ -163,11 +174,12 @@ export function createApi(config: ServiceConfig): ApiInstance {
   };
   app.use(errorHandler);
 
-  return { app, pool };
+  return { app, pool, ...(syncWorker && { syncWorker }) };
 }
 
 export async function startApi(config: ServiceConfig): Promise<void> {
-  const { app, pool } = createApi(config);
+  const { app, pool, syncWorker } = createApi(config);
+  syncWorker?.start();
   const server = app.listen(config.port, "0.0.0.0", () => {
     console.info(`${config.serviceName} listening on port ${config.port}`);
   });
@@ -177,6 +189,7 @@ export async function startApi(config: ServiceConfig): Promise<void> {
     if (shuttingDown) return;
     shuttingDown = true;
     console.info(`${config.serviceName} received ${signal}; shutting down`);
+    syncWorker?.stop();
     server.close(() => {
       void pool.end().finally(() => process.exit(0));
     });

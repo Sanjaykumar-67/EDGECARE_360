@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import PatientManagement from './phase3/PatientManagement'
 import AppointmentManagement from './phase4/AppointmentManagement'
+import EdgeSyncDashboard from './phase5/EdgeSyncDashboard'
+import MedSyncWorkspace from './phase6/MedSyncWorkspace'
 
 type Role='super_admin'|'hospital_admin'|'doctor'|'nurse'|'receptionist'|'patient'
 type Session={accessToken:string;user:{id:string;email:string;fullName:string;role:Role;hospitalId?:string}}
@@ -13,6 +15,8 @@ export default function UnifiedPhaseContent({page,session,apiUrl,setError,servic
  if(page==='infrastructure')return <Infrastructure services={services}/>
  if(page==='patients')return <PatientManagement baseUrl={apiUrl} accessToken={session.accessToken} role={session.user.role}/>
  if(page==='appointments')return <AppointmentManagement baseUrl={apiUrl} token={session.accessToken} role={session.user.role} userId={session.user.id} setError={setError}/>
+ if(page==='edge-sync')return <EdgeSyncDashboard baseUrl={apiUrl} token={session.accessToken} role={session.user.role} setError={setError}/>
+ if(page==='medsync')return <MedSyncWorkspace baseUrl={apiUrl} token={session.accessToken} role={session.user.role} hospitalId={session.user.hospitalId} setError={setError}/>
  if(page==='dashboard')return <Dashboard session={session} apiUrl={apiUrl}/>
  if(page==='hospitals'||page==='hospital-details')return <Hospitals session={session} setError={setError}/>
  if(page==='departments')return <Departments session={session} apiUrl={apiUrl} setError={setError}/>

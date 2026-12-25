@@ -3,6 +3,7 @@ import cors from "cors";
 import cookieParser from "cookie-parser";
 import express, { type ErrorRequestHandler } from "express";
 import helmet from "helmet";
+import { rateLimit } from "express-rate-limit";
 import pino from "pino";
 import { pinoHttp } from "pino-http";
 import { Pool } from "pg";
@@ -16,6 +17,7 @@ import { createAppointmentRouter } from "./appointments/routes.js";
 import { EdgeSyncWorker } from "./sync/worker.js";
 import { createCloudSyncRouter, createEdgeSyncRouter } from "./sync/routes.js";
 import { createHospitalFlowRouter } from "./hospitalflow/routes.js";
+import { createCloudAnalyticsRouter, createCloudNotificationsRouter } from "./analytics/routes.js";
 
 export interface ApiInstance {
   app: express.Express;
@@ -109,7 +111,11 @@ export function createApi(config: ServiceConfig): ApiInstance {
     app.use("/api/v1/edge", createEdgeSyncRouter(pool, config, syncWorker));
     app.use("/api/v1/hospitalflow", createHospitalFlowRouter(pool, config));
   } else {
-    app.use("/api/v1/sync", createCloudSyncRouter(pool, config));
+    const syncLimiter = rateLimit({ windowMs: 60_000, max: 300, standardHeaders: true, legacyHeaders: false });
+    const analyticsLimiter = rateLimit({ windowMs: 60_000, max: 120, standardHeaders: true, legacyHeaders: false });
+    app.use("/api/v1/sync", syncLimiter, createCloudSyncRouter(pool, config));
+    app.use("/api/v1/analytics", analyticsLimiter, createCloudAnalyticsRouter(pool, config));
+    app.use("/api/v1/notifications", analyticsLimiter, createCloudNotificationsRouter(pool, config));
   }
 
   app.use((_request, response) => {

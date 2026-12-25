@@ -165,6 +165,14 @@ Edge sync endpoints (edge servers only):
 
 See [Phase 5 Report](docs/phase%205%20report.md) for architecture details and live offline-mode demonstration results.
 
+## Phase 5–9 Implemented Capabilities
+
+- **Phase 5 (Edge Computing):** Three independent hospital edge servers/DBs, transactional `sync_outbox` & `sync_state`, `EdgeSyncWorker`, offline mode banner & connectivity pill ([Phase 5 Report](docs/phase%205%20report.md)).
+- **Phase 6 (MedSync):** Idempotent cloud inbox with SHA-256 payload hash & tamper detection, exponential backoff with jitter & lease recovery, version conflict preservation & review, non-name Global Patient Index (MPI), and dual-verified consent-controlled record exchange ([Phase 6 Report](docs/phase%206%20report.md)).
+- **Phase 7 (HospitalFlow Edge):** Emergency registration (known/unidentified), staff-assigned urgency queue, wards, beds, row-locked admissions, deadlock-free transfers, discharges, staff shifts, and rules-based bed recommendations ([Phase 7 Report](docs/phase%207%20report.md)).
+- **Phase 8 (Analytics, Security & Notifications):** Cloud multi-hospital analytics with `asOf`/completeness indicators, CSV export, rate limiting, immutable `cloud_audit_logs`, and automatic system alerts ([Phase 8 Report](docs/phase%208%20report.md)).
+- **Phase 9 (Integration, E2E, Benchmarks & Final Docs):** End-to-end 15-step workflow verification, offline/recovery suite, controlled edge-vs-cloud latency benchmark, and complete final report ([Phase 9 Report](docs/phase%209%20report.md)).
+
 ## Phase 1 and Phase 2 verification status
 
 Phase 2 does not implement patient records, appointments, or clinical functionality. See the Phase 2 report for focused builds and API tests run, and the remaining DB-backed role, token-expiry, cross-hospital, and CRUD checks. Docker acceptance must be run with Docker Desktop active; the Phase 1 host-port acceptance issue remains separate and unresolved.

@@ -7,6 +7,7 @@ import { getAuth, requireAuth, requireRoles } from "../auth/middleware.js";
 import { writeAudit } from "../auth/audit.js";
 import { computePayloadHash, deriveSyncKey, enqueueOutboxEvent } from "./outbox.js";
 import type { EdgeSyncWorker } from "./worker.js";
+import { createCloudNotification } from "../analytics/routes.js";
 
 const syncEventSchema = z
   .object({
@@ -480,6 +481,16 @@ export function createCloudSyncRouter(pool: Pool, config: ServiceConfig): Router
                  VALUES ($1, 'sync.payload_tamper_detected', $2, $3, 'denied', $4::jsonb, $5)`,
                 [randomUUID(), event.entityType, event.entityId, JSON.stringify({ eventId: event.eventId, hospitalId: event.hospitalId }), req.id]
               );
+              await createCloudNotification(client, {
+                hospitalId: event.hospitalId,
+                edgeNodeId: event.edgeNodeId,
+                category: "SYNC_FAILURE",
+                severity: "CRITICAL",
+                title: "Sync payload tamper detected",
+                message: `Event ${event.eventId} reused with mismatched payload hash.`,
+                resourceType: event.entityType,
+                resourceId: event.entityId
+              });
               acks.push({ eventId: event.eventId, outcome: "REJECTED", errorCode: "PAYLOAD_HASH_MISMATCH", message: "Event ID reused with different payload" });
             } else {
               acks.push({ eventId: event.eventId, outcome: "DUPLICATE" });
@@ -524,6 +535,16 @@ export function createCloudSyncRouter(pool: Pool, config: ServiceConfig): Router
                 `Base version ${event.baseVersion} does not match cloud version ${currentVersion}`
               ]
             );
+            await createCloudNotification(client, {
+              hospitalId: event.hospitalId,
+              edgeNodeId: event.edgeNodeId,
+              category: "CONFLICT_ALERT",
+              severity: "WARNING",
+              title: `Version conflict: ${event.entityType}`,
+              message: `Incoming v${event.recordVersion} (base v${event.baseVersion}) conflicts with cloud v${currentVersion}.`,
+              resourceType: event.entityType,
+              resourceId: event.entityId
+            });
             acks.push({ eventId: event.eventId, outcome: "CONFLICT", errorCode: "VERSION_CONFLICT", message: `Expected base version ${currentVersion}, received ${event.baseVersion}` });
             continue;
           }
@@ -637,6 +658,31 @@ export function createCloudSyncRouter(pool: Pool, config: ServiceConfig): Router
             );
           }
 
+          if (event.entityType === "appointment") {
+            await createCloudNotification(client, {
+              hospitalId: event.hospitalId,
+              edgeNodeId: event.edgeNodeId,
+              category: "APPOINTMENT_UPDATE",
+              severity: "INFO",
+              title: `Appointment event: ${event.eventType}`,
+              message: `Appointment ${event.entityId.slice(0, 8)} status updated.`,
+              resourceType: "appointment",
+              resourceId: event.entityId
+            });
+          } else if (event.entityType === "emergency_case") {
+            const urgency = typeof event.metadataSummary.urgencyCategory === "string" ? event.metadataSummary.urgencyCategory : "UNASSIGNED";
+            await createCloudNotification(client, {
+              hospitalId: event.hospitalId,
+              edgeNodeId: event.edgeNodeId,
+              category: "EMERGENCY_UPDATE",
+              severity: urgency === "CRITICAL" ? "CRITICAL" : "INFO",
+              title: `Emergency case: ${event.eventType}`,
+              message: `Case ${event.entityId.slice(0, 8)} (urgency: ${urgency}).`,
+              resourceType: "emergency_case",
+              resourceId: event.entityId
+            });
+          }
+
           accepted += 1;
           acks.push({ eventId: event.eventId, outcome: "ACCEPTED" });
         }
@@ -712,6 +758,15 @@ export function createCloudSyncRouter(pool: Pool, config: ServiceConfig): Router
          VALUES ($1, 'sync.conflict_resolved', 'sync_conflict', $2, 'success', $3::jsonb, $4)`,
         [randomUUID(), conflictId, JSON.stringify({ decision: body.decision, resolutionNote: body.resolutionNote, resolvedBy: body.resolvedBy ?? "super_admin" }), req.id]
       );
+      await createCloudNotification(client, {
+        hospitalId: updated.rows[0].hospital_id,
+        category: "ADMIN_UPDATE",
+        severity: "INFO",
+        title: `Conflict ${body.decision.toLowerCase()}`,
+        message: `Conflict ${conflictId.slice(0, 8)} marked ${body.decision} by ${body.resolvedBy ?? "super_admin"}.`,
+        resourceType: "sync_conflict",
+        resourceId: conflictId
+      });
       await client.query("COMMIT");
       res.json({ conflict: updated.rows[0] });
     } catch (error) {

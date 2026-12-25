@@ -11,6 +11,8 @@ import type { ApiHealthResponse } from "@edgecare/shared-types";
 import type { ServiceConfig } from "./config.js";
 import { createAuthRouter } from "./auth/index.js";
 import { createCloudAdminRouter, createEdgeAdminRouter } from "./admin/index.js";
+import { createPatientRouter } from "./patients/routes.js";
+import { createAppointmentRouter } from "./appointments/routes.js";
 
 export interface ApiInstance {
   app: express.Express;
@@ -61,7 +63,7 @@ export function createApi(config: ServiceConfig): ApiInstance {
     credentials: true
   }));
   app.use(cookieParser());
-  app.use(express.json({ limit: "1mb" }));
+  app.use(express.json({ limit: "8mb" }));
 
   app.get("/health", (_request, response) => {
     response.status(200).json({ status: "ok", service: config.serviceName });
@@ -96,6 +98,8 @@ export function createApi(config: ServiceConfig): ApiInstance {
 
   app.use("/api/v1/auth", createAuthRouter({ pool, config }));
   app.use(config.role === "cloud" ? "/api/v1" : "/api/v1/admin", config.role === "cloud" ? createCloudAdminRouter(pool, config) : createEdgeAdminRouter(pool, config));
+  app.use(config.role === "edge" ? "/api/v1/patients" : "/__disabled_patient_routes", config.role === "edge" ? createPatientRouter(pool, config) : (_request, _response, next) => next());
+  app.use(config.role === "edge" ? "/api/v1" : "/__disabled_appointment_routes", config.role === "edge" ? createAppointmentRouter(pool, config) : (_request, _response, next) => next());
 
   app.use((_request, response) => {
     response.status(404).json({
@@ -113,11 +117,46 @@ export function createApi(config: ServiceConfig): ApiInstance {
     const isValidationError = error && typeof error === "object" && "issues" in error;
     const pgError = error as { code?: string };
     const isUniqueError = pgError?.code === "23505";
-    const status = isCorsError ? 403 : isValidationError ? 400 : isUniqueError ? 409 : 500;
+    const isInvalidInput = pgError?.code === "22P02";
+    const isForeignKeyError = pgError?.code === "23503";
+    const isCheckViolation = pgError?.code === "23514";
+    const status = isCorsError
+      ? 403
+      : isValidationError || isInvalidInput || isForeignKeyError || isCheckViolation
+        ? 400
+        : isUniqueError
+          ? 409
+          : 500;
+    const code = isCorsError
+      ? "CORS_ORIGIN_DENIED"
+      : isValidationError
+        ? "VALIDATION_ERROR"
+        : isInvalidInput
+          ? "INVALID_INPUT"
+          : isForeignKeyError
+            ? "INVALID_REFERENCE"
+            : isCheckViolation
+              ? "CONSTRAINT_VIOLATION"
+              : isUniqueError
+                ? "DUPLICATE_RESOURCE"
+                : "INTERNAL_ERROR";
+    const message = isCorsError
+      ? "Request origin is not allowed"
+      : isValidationError
+        ? "Request validation failed"
+        : isInvalidInput
+          ? "Invalid identifier or parameter format"
+          : isForeignKeyError
+            ? "Referenced record does not exist in this hospital"
+            : isCheckViolation
+              ? "Request violates a database constraint"
+              : isUniqueError
+                ? "A record with these unique fields already exists"
+                : "An unexpected error occurred";
     response.status(status).json({
       error: {
-        code: isCorsError ? "CORS_ORIGIN_DENIED" : isValidationError ? "VALIDATION_ERROR" : isUniqueError ? "DUPLICATE_RESOURCE" : "INTERNAL_ERROR",
-        message: isCorsError ? "Request origin is not allowed" : isValidationError ? "Request validation failed" : isUniqueError ? "A record with these unique fields already exists" : "An unexpected error occurred",
+        code,
+        message,
         requestId: request.id
       }
     });

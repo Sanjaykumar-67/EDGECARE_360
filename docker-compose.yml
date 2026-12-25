@@ -1,0 +1,262 @@
+name: edgecare-360
+
+services:
+  web:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/web.Dockerfile
+      args:
+        VITE_CLOUD_API_URL: ${VITE_CLOUD_API_URL:-http://localhost:5173/cloud}
+        VITE_HOSPITAL_A_API_URL: ${VITE_HOSPITAL_A_API_URL:-http://localhost:5173/hospital-a}
+        VITE_HOSPITAL_B_API_URL: ${VITE_HOSPITAL_B_API_URL:-http://localhost:5173/hospital-b}
+        VITE_HOSPITAL_C_API_URL: ${VITE_HOSPITAL_C_API_URL:-http://localhost:5173/hospital-c}
+    ports:
+      - "${WEB_PORT:-5173}:80"
+    networks:
+      - web-network
+      - edge-sync-network
+    restart: unless-stopped
+
+  cloud-api:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/api.Dockerfile
+      args:
+        SERVICE_WORKSPACE: "@edgecare/cloud-api"
+    command: ["npm", "run", "start", "--workspace=@edgecare/cloud-api"]
+    environment:
+      NODE_ENV: ${NODE_ENV:-development}
+      PORT: 9000
+      PGHOST: cloud-db
+      PGPORT: 5432
+      PGDATABASE: ${CLOUD_DB_NAME:?Set CLOUD_DB_NAME in .env}
+      PGUSER: ${CLOUD_DB_USER:?Set CLOUD_DB_USER in .env}
+      PGPASSWORD: ${CLOUD_DB_PASSWORD:?Set CLOUD_DB_PASSWORD in .env}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
+      AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:?Set AUTH_JWT_SECRET in .env}
+      AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-false}
+    ports:
+      - "0.0.0.0:${CLOUD_API_PORT:-9000}:9000"
+    depends_on:
+      cloud-db:
+        condition: service_healthy
+    networks:
+      - cloud-db-network
+      - edge-sync-network
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:9000/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    restart: unless-stopped
+
+  cloud-db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ${CLOUD_DB_NAME:?Set CLOUD_DB_NAME in .env}
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${CLOUD_DB_ADMIN_PASSWORD:?Set CLOUD_DB_ADMIN_PASSWORD in .env}
+      APP_DB_USER: ${CLOUD_DB_USER:?Set CLOUD_DB_USER in .env}
+      APP_DB_PASSWORD: ${CLOUD_DB_PASSWORD:?Set CLOUD_DB_PASSWORD in .env}
+    volumes:
+      - cloud-db-data:/var/lib/postgresql/data
+      - ./infrastructure/database/init-app-user.sh:/docker-entrypoint-initdb.d/10-init-app-user.sh:ro
+    networks:
+      - cloud-db-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  hospital-a-edge:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/api.Dockerfile
+      args:
+        SERVICE_WORKSPACE: "@edgecare/edge-server"
+    command: ["npm", "run", "start", "--workspace=@edgecare/edge-server"]
+    environment:
+      NODE_ENV: ${NODE_ENV:-development}
+      PORT: 8001
+      PGHOST: hospital-a-db
+      PGPORT: 5432
+      PGDATABASE: ${HOSPITAL_A_DB_NAME:?Set HOSPITAL_A_DB_NAME in .env}
+      PGUSER: ${HOSPITAL_A_DB_USER:?Set HOSPITAL_A_DB_USER in .env}
+      PGPASSWORD: ${HOSPITAL_A_DB_PASSWORD:?Set HOSPITAL_A_DB_PASSWORD in .env}
+      HOSPITAL_ID: ${HOSPITAL_A_ID:-10000000-0000-4000-8000-000000000001}
+      HOSPITAL_NAME: ${HOSPITAL_A_NAME:-Northstar General}
+      EDGE_NODE_ID: ${EDGE_NODE_A_ID:-20000000-0000-4000-8000-000000000001}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
+      AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:?Set AUTH_JWT_SECRET in .env}
+      AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-false}
+    ports:
+      - "0.0.0.0:${HOSPITAL_A_API_PORT:-8001}:8001"
+    depends_on:
+      hospital-a-db:
+        condition: service_healthy
+    networks:
+      - hospital-a-db-network
+      - edge-sync-network
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8001/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    restart: unless-stopped
+
+  hospital-a-db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ${HOSPITAL_A_DB_NAME:?Set HOSPITAL_A_DB_NAME in .env}
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${HOSPITAL_A_DB_ADMIN_PASSWORD:?Set HOSPITAL_A_DB_ADMIN_PASSWORD in .env}
+      APP_DB_USER: ${HOSPITAL_A_DB_USER:?Set HOSPITAL_A_DB_USER in .env}
+      APP_DB_PASSWORD: ${HOSPITAL_A_DB_PASSWORD:?Set HOSPITAL_A_DB_PASSWORD in .env}
+    volumes:
+      - hospital-a-db-data:/var/lib/postgresql/data
+      - ./infrastructure/database/init-app-user.sh:/docker-entrypoint-initdb.d/10-init-app-user.sh:ro
+    networks:
+      - hospital-a-db-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  hospital-b-edge:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/api.Dockerfile
+      args:
+        SERVICE_WORKSPACE: "@edgecare/edge-server"
+    command: ["npm", "run", "start", "--workspace=@edgecare/edge-server"]
+    environment:
+      NODE_ENV: ${NODE_ENV:-development}
+      PORT: 8002
+      PGHOST: hospital-b-db
+      PGPORT: 5432
+      PGDATABASE: ${HOSPITAL_B_DB_NAME:?Set HOSPITAL_B_DB_NAME in .env}
+      PGUSER: ${HOSPITAL_B_DB_USER:?Set HOSPITAL_B_DB_USER in .env}
+      PGPASSWORD: ${HOSPITAL_B_DB_PASSWORD:?Set HOSPITAL_B_DB_PASSWORD in .env}
+      HOSPITAL_ID: ${HOSPITAL_B_ID:-10000000-0000-4000-8000-000000000002}
+      HOSPITAL_NAME: ${HOSPITAL_B_NAME:-Riverside Medical}
+      EDGE_NODE_ID: ${EDGE_NODE_B_ID:-20000000-0000-4000-8000-000000000002}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
+      AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:?Set AUTH_JWT_SECRET in .env}
+      AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-false}
+    ports:
+      - "0.0.0.0:${HOSPITAL_B_API_PORT:-8002}:8002"
+    depends_on:
+      hospital-b-db:
+        condition: service_healthy
+    networks:
+      - hospital-b-db-network
+      - edge-sync-network
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8002/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    restart: unless-stopped
+
+  hospital-b-db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ${HOSPITAL_B_DB_NAME:?Set HOSPITAL_B_DB_NAME in .env}
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${HOSPITAL_B_DB_ADMIN_PASSWORD:?Set HOSPITAL_B_DB_ADMIN_PASSWORD in .env}
+      APP_DB_USER: ${HOSPITAL_B_DB_USER:?Set HOSPITAL_B_DB_USER in .env}
+      APP_DB_PASSWORD: ${HOSPITAL_B_DB_PASSWORD:?Set HOSPITAL_B_DB_PASSWORD in .env}
+    volumes:
+      - hospital-b-db-data:/var/lib/postgresql/data
+      - ./infrastructure/database/init-app-user.sh:/docker-entrypoint-initdb.d/10-init-app-user.sh:ro
+    networks:
+      - hospital-b-db-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  hospital-c-edge:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/api.Dockerfile
+      args:
+        SERVICE_WORKSPACE: "@edgecare/edge-server"
+    command: ["npm", "run", "start", "--workspace=@edgecare/edge-server"]
+    environment:
+      NODE_ENV: ${NODE_ENV:-development}
+      PORT: 8003
+      PGHOST: hospital-c-db
+      PGPORT: 5432
+      PGDATABASE: ${HOSPITAL_C_DB_NAME:?Set HOSPITAL_C_DB_NAME in .env}
+      PGUSER: ${HOSPITAL_C_DB_USER:?Set HOSPITAL_C_DB_USER in .env}
+      PGPASSWORD: ${HOSPITAL_C_DB_PASSWORD:?Set HOSPITAL_C_DB_PASSWORD in .env}
+      HOSPITAL_ID: ${HOSPITAL_C_ID:-10000000-0000-4000-8000-000000000003}
+      HOSPITAL_NAME: ${HOSPITAL_C_NAME:-Hillview Hospital}
+      EDGE_NODE_ID: ${EDGE_NODE_C_ID:-20000000-0000-4000-8000-000000000003}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
+      AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:?Set AUTH_JWT_SECRET in .env}
+      AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-false}
+    ports:
+      - "0.0.0.0:${HOSPITAL_C_API_PORT:-8003}:8003"
+    depends_on:
+      hospital-c-db:
+        condition: service_healthy
+    networks:
+      - hospital-c-db-network
+      - edge-sync-network
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8003/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    restart: unless-stopped
+
+  hospital-c-db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ${HOSPITAL_C_DB_NAME:?Set HOSPITAL_C_DB_NAME in .env}
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${HOSPITAL_C_DB_ADMIN_PASSWORD:?Set HOSPITAL_C_DB_ADMIN_PASSWORD in .env}
+      APP_DB_USER: ${HOSPITAL_C_DB_USER:?Set HOSPITAL_C_DB_USER in .env}
+      APP_DB_PASSWORD: ${HOSPITAL_C_DB_PASSWORD:?Set HOSPITAL_C_DB_PASSWORD in .env}
+    volumes:
+      - hospital-c-db-data:/var/lib/postgresql/data
+      - ./infrastructure/database/init-app-user.sh:/docker-entrypoint-initdb.d/10-init-app-user.sh:ro
+    networks:
+      - hospital-c-db-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+volumes:
+  cloud-db-data:
+  hospital-a-db-data:
+  hospital-b-db-data:
+  hospital-c-db-data:
+
+networks:
+  web-network:
+  edge-sync-network:
+    internal: true
+  cloud-db-network:
+    internal: true
+  hospital-a-db-network:
+    internal: true
+  hospital-b-db-network:
+    internal: true
+  hospital-c-db-network:
+    internal: true

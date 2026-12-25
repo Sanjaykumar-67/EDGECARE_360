@@ -1,0 +1,30 @@
+{
+  "name": "edgecare-360",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": [
+    "packages/shared-types",
+    "packages/validation",
+    "packages/api-core",
+    "apps/cloud-api",
+    "apps/edge-server",
+    "apps/web"
+  ],
+  "scripts": {
+    "dev:web": "npm run dev --workspace=@edgecare/web",
+    "dev:cloud": "npm run dev --workspace=@edgecare/cloud-api",
+    "dev:edge": "npm run dev --workspace=@edgecare/edge-server",
+    "build": "npm run build --workspaces --if-present",
+    "lint": "npm run lint --workspace=@edgecare/web",
+    "typecheck": "npm run build --workspaces --if-present && npm run typecheck --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "node-pg-migrate": "^9.0.1",
+    "tsx": "^4.19.3",
+    "typescript": "^5.7.3"
+  }
+}

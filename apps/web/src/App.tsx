@@ -191,7 +191,7 @@ function Dashboard({ session, apiUrl, setPage }: { session: TokenBundle; apiUrl:
   const [loadError, setLoadError] = useState('')
   useEffect(() => {
     let active = true
-    void apiRequest<Record<string, unknown>>(apiUrl, isSuper ? '/admin/dashboard' : '/admin/dashboard', session.accessToken)
+    void apiRequest<Record<string, unknown>>(apiUrl, isSuper ? '/dashboard' : '/admin/dashboard', session.accessToken)
       .then((result) => { if (active) setData(result) })
       .catch((error: unknown) => { if (active) setLoadError(error instanceof Error ? error.message : 'Unable to load dashboard') })
     return () => { active = false }

@@ -2,10 +2,10 @@ FROM node:22-alpine AS build
 
 WORKDIR /workspace
 
-ARG VITE_CLOUD_API_URL=http://localhost:9000
-ARG VITE_HOSPITAL_A_API_URL=http://localhost:8001
-ARG VITE_HOSPITAL_B_API_URL=http://localhost:8002
-ARG VITE_HOSPITAL_C_API_URL=http://localhost:8003
+ARG VITE_CLOUD_API_URL=http://localhost:5173/cloud
+ARG VITE_HOSPITAL_A_API_URL=http://localhost:5173/hospital-a
+ARG VITE_HOSPITAL_B_API_URL=http://localhost:5173/hospital-b
+ARG VITE_HOSPITAL_C_API_URL=http://localhost:5173/hospital-c
 ENV VITE_CLOUD_API_URL=$VITE_CLOUD_API_URL \
   VITE_HOSPITAL_A_API_URL=$VITE_HOSPITAL_A_API_URL \
   VITE_HOSPITAL_B_API_URL=$VITE_HOSPITAL_B_API_URL \

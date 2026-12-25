@@ -1267,4 +1267,13 @@
 .shared-record-box { margin-top: 14px; border: 1px solid #9bc8ba; background: #f2f9f6; border-radius: 8px; padding: 12px; display: grid; gap: 8px; }
 .shared-record-box h3 { margin: 0; color: #1d725f; font-size: 14px; }
 .outbox-tag-conflict { color: #8c3f1e; background: #fdf4ee; }
+.urgency-critical { color: #9c2b23; background: #fdecec; }
+.urgency-high { color: #a14c1e; background: #fdf2e9; }
+.urgency-medium { color: #987135; background: #fbf5e8; }
+.urgency-low { color: #32765e; background: #edf7f1; }
+.bed-tag-available { color: #1d725f; background: #edf7f1; }
+.bed-tag-occupied { color: #9c2b23; background: #fdecec; }
+.bed-tag-reserved { color: #426f98; background: #edf4fa; }
+.bed-tag-cleaning { color: #987135; background: #fbf5e8; }
+.bed-tag-out_of_service { color: #60736b; background: #edf0ee; }
 @media (max-width: 780px) { .conflict-compare { grid-template-columns: 1fr; } }

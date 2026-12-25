@@ -265,8 +265,8 @@ export function createHospitalFlowRouter(pool: Pool, config: ServiceConfig): Rou
       const nextDoc = input.assignedDoctorId !== undefined ? input.assignedDoctorId : cur.assigned_doctor_id;
       const nextDept = input.departmentId !== undefined ? input.departmentId : cur.department_id;
       const nextVersion = Number(cur.version) + 1;
-      const markResponse = !cur.first_response_at && (nextDoc || nextStatus === "ASSIGNED" || nextStatus === "IN_TREATMENT");
-      const markClosed = !cur.closed_at && ["DISCHARGED", "CLOSED"].includes(nextStatus);
+      const markResponse = Boolean(!cur.first_response_at && (nextDoc || nextStatus === "ASSIGNED" || nextStatus === "IN_TREATMENT"));
+      const markClosed = Boolean(!cur.closed_at && ["DISCHARGED", "CLOSED"].includes(nextStatus));
 
       const updated = await client.query(`
         UPDATE emergency_cases SET

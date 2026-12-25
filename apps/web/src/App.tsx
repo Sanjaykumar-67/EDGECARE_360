@@ -9,7 +9,7 @@ import UnifiedPhaseContent from './UnifiedPages'
 type Role = 'super_admin' | 'hospital_admin' | 'doctor' | 'nurse' | 'receptionist' | 'patient'
 type AuthUser = { id: string; email: string; fullName: string; role: Role; hospitalId?: string; departmentId?: string | null }
 type TokenBundle = { accessToken: string; user: AuthUser }
-type Page = 'infrastructure' | 'edge-sync' | 'medsync' | 'appointments' | 'patients' | 'dashboard' | 'hospitals' | 'hospital-details' | 'departments' | 'staff' | 'roles' | 'edges'
+type Page = 'infrastructure' | 'edge-sync' | 'medsync' | 'hospitalflow' | 'appointments' | 'patients' | 'dashboard' | 'hospitals' | 'hospital-details' | 'departments' | 'staff' | 'roles' | 'edges'
 type EdgeConnectivity = { connectivityStatus: 'ONLINE' | 'OFFLINE' | 'UNKNOWN'; outbox: { pending: number; synced: number; failed: number } }
 
 const cloudApi = import.meta.env.VITE_CLOUD_API_URL ?? 'http://localhost:5173/cloud'
@@ -19,7 +19,7 @@ const edgeApis = [
   { id: 'c', name: 'Hospital C', url: import.meta.env.VITE_HOSPITAL_C_API_URL ?? 'http://localhost:5173/hospital-c', hospitalName: 'Hillview Hospital' },
 ]
 const monitoredServices = [{ name: 'Cloud API', url: cloudApi }, ...edgeApis.map((edge) => ({ name: edge.name, url: edge.url }))]
-const labels: Record<Page, string> = { infrastructure: 'Infrastructure status', 'edge-sync': 'Edge & sync status', medsync: 'MedSync & exchange', appointments: 'Appointments', patients: 'Patient management', dashboard: 'Overview', hospitals: 'Hospital directory', 'hospital-details': 'Hospital profile', departments: 'Departments', staff: 'Staff accounts', roles: 'Roles & permissions', edges: 'Edge nodes' }
+const labels: Record<Page, string> = { infrastructure: 'Infrastructure status', 'edge-sync': 'Edge & sync status', medsync: 'MedSync & exchange', hospitalflow: 'HospitalFlow Edge', appointments: 'Appointments', patients: 'Patient management', dashboard: 'Overview', hospitals: 'Hospital directory', 'hospital-details': 'Hospital profile', departments: 'Departments', staff: 'Staff accounts', roles: 'Roles & permissions', edges: 'Edge nodes' }
 const roleNames: Record<Role, string> = { super_admin: 'Super Admin', hospital_admin: 'Hospital Admin', doctor: 'Doctor', nurse: 'Nurse', receptionist: 'Receptionist', patient: 'Patient' }
 
 async function apiRequest<T>(baseUrl: string, path: string, token?: string, init: RequestInit = {}): Promise<T> {
@@ -115,6 +115,7 @@ function App() {
           {!isSuperAdmin && <NavButton icon={<CalendarDays size={17} />} label="Appointments" active={page === 'appointments'} onClick={() => navigate('appointments')} />}
           {!isSuperAdmin && <NavButton icon={<RefreshCw size={17} />} label="Edge & sync" active={page === 'edge-sync'} onClick={() => navigate('edge-sync')} />}
           {!isSuperAdmin && session.user.role !== 'patient' && <NavButton icon={<Cloud size={17} />} label="MedSync exchange" active={page === 'medsync'} onClick={() => navigate('medsync')} />}
+          {!isSuperAdmin && session.user.role !== 'patient' && <NavButton icon={<Activity size={17} />} label="HospitalFlow ER" active={page === 'hospitalflow'} onClick={() => navigate('hospitalflow')} />}
           {!isSuperAdmin && session.user.role !== 'patient' && <>
             <NavButton icon={<Building2 size={17} />} label="Departments" active={page === 'departments'} onClick={() => navigate('departments')} />
             <NavButton icon={<Users size={17} />} label="Staff accounts" active={page === 'staff'} onClick={() => navigate('staff')} />
@@ -144,7 +145,7 @@ function App() {
   )
 }
 
-function pageDescription(page:Page,superAdmin:boolean){const copy:Record<Page,string>={infrastructure:'Cloud and hospital edge connectivity, database readiness and node status.','edge-sync':'Local edge node identity, cloud connectivity status and transactional synchronization outbox.',medsync:'Cross-hospital MPI search, consent-controlled record exchange, sync queue and version conflict review.',appointments:'Book, review and manage hospital-local doctor schedules.',patients:'Manage local patient profiles, encounters, prescriptions and clinical history.',dashboard:superAdmin?'Platform access and registered edge infrastructure.':'Manage accounts and configuration for your hospital edge.',hospitals:'Register hospitals and manage their central registry status.','hospital-details':'Hospital registry information and connected edge nodes.',departments:'Maintain the departments available at this hospital.',staff:'Create staff accounts and manage their assigned role and department.',roles:'Review the hospital role and permission matrix.',edges:'Register edge nodes and review their current lifecycle status.'};return copy[page]}
+function pageDescription(page:Page,superAdmin:boolean){const copy:Record<Page,string>={infrastructure:'Cloud and hospital edge connectivity, database readiness and node status.','edge-sync':'Local edge node identity, cloud connectivity status and transactional synchronization outbox.',medsync:'Cross-hospital MPI search, consent-controlled record exchange, sync queue and version conflict review.',hospitalflow:'Emergency queue, ward/bed availability, admissions, transfers, discharges and staff shifts.',appointments:'Book, review and manage hospital-local doctor schedules.',patients:'Manage local patient profiles, encounters, prescriptions and clinical history.',dashboard:superAdmin?'Platform access and registered edge infrastructure.':'Manage accounts and configuration for your hospital edge.',hospitals:'Register hospitals and manage their central registry status.','hospital-details':'Hospital registry information and connected edge nodes.',departments:'Maintain the departments available at this hospital.',staff:'Create staff accounts and manage their assigned role and department.',roles:'Review the hospital role and permission matrix.',edges:'Register edge nodes and review their current lifecycle status.'};return copy[page]}
 
 function NavButton({icon,label,active,onClick}:{icon:React.ReactNode;label:string;active:boolean;onClick:()=>void}){return <button className={`admin-nav-item ${active?'admin-nav-active':''}`} onClick={onClick}>{icon}<span>{label}</span>{active&&<span className="nav-current-mark"/>}</button>}
 

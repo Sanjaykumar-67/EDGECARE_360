@@ -173,6 +173,18 @@ See [Phase 5 Report](docs/phase%205%20report.md) for architecture details and li
 - **Phase 8 (Analytics, Security & Notifications):** Cloud multi-hospital analytics with `asOf`/completeness indicators, CSV export, rate limiting, immutable `cloud_audit_logs`, and automatic system alerts ([Phase 8 Report](docs/phase%208%20report.md)).
 - **Phase 9 (Integration, E2E, Benchmarks & Final Docs):** End-to-end 15-step workflow verification, offline/recovery suite, controlled edge-vs-cloud latency benchmark, and complete final report ([Phase 9 Report](docs/phase%209%20report.md)).
 
+## Final QA & Documentation Set
+
+- [Final Fix & QA Summary (`finial fix.md`)](finial%20fix.md)
+- [Final Project Audit](docs/FINAL_PROJECT_AUDIT.md)
+- [Final Acceptance Matrix](docs/FINAL_ACCEPTANCE_MATRIX.md)
+- [Final Test Report](docs/FINAL_TEST_REPORT.md)
+- [Final Architecture](docs/FINAL_ARCHITECTURE.md)
+- [Final Deployment Guide](docs/FINAL_DEPLOYMENT_GUIDE.md)
+- [Final Demo Guide](docs/FINAL_DEMO_GUIDE.md)
+- [Final Known Limitations](docs/FINAL_KNOWN_LIMITATIONS.md)
+- [Final Performance Report](docs/FINAL_PERFORMANCE_REPORT.md)
+
 ## Phase 1 and Phase 2 verification status
 
 Phase 2 does not implement patient records, appointments, or clinical functionality. See the Phase 2 report for focused builds and API tests run, and the remaining DB-backed role, token-expiry, cross-hospital, and CRUD checks. Docker acceptance must be run with Docker Desktop active; the Phase 1 host-port acceptance issue remains separate and unresolved.

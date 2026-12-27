@@ -8,6 +8,7 @@ import { writeAudit } from "../auth/audit.js";
 import { enqueueOutboxEvent } from "../sync/outbox.js";
 import type { AuthRole } from "../auth/types.js";
 import { APPOINTMENT_STATUSES, isValidDateRange, transitionsAllowed } from "./logic.js";
+import { fitsSingleLocalDay, getLocalParts, isValidTimeZone } from "./timezone.js";
 
 const staffRoles: AuthRole[] = ["hospital_admin", "doctor", "nurse", "receptionist"];
 const allRoles: AuthRole[] = [...staffRoles, "patient"];
@@ -120,6 +121,7 @@ export function createAppointmentRouter(pool: Pool, config: ServiceConfig): Rout
   const router = Router();
   const auth = requireAuth(pool, config);
   const hospitalId = config.hospitalId!;
+  const hospitalTimezone = config.hospitalTimezone && isValidTimeZone(config.hospitalTimezone) ? config.hospitalTimezone : "UTC";
   const staffRead = [auth, requireRoles(...staffRoles)];
   const anyRead = [auth, requireRoles(...allRoles)];
 
@@ -172,6 +174,7 @@ export function createAppointmentRouter(pool: Pool, config: ServiceConfig): Rout
       );
       const row = result.rows[0] ?? {};
       response.json({
+        timezone: hospitalTimezone,
         today: row.today ?? 0,
         upcoming: row.upcoming ?? 0,
         completed: row.completed ?? 0,
@@ -322,8 +325,8 @@ export function createAppointmentRouter(pool: Pool, config: ServiceConfig): Rout
       }
       const startsAt = new Date(startMs);
       const endsAt = new Date(startMs + input.durationMinutes * 60_000);
-      if (startsAt.toISOString().slice(0, 10) !== new Date(endsAt.getTime() - 1).toISOString().slice(0, 10)) {
-        response.status(400).json({ error: { code: "CROSSES_DAY_BOUNDARY", message: "Appointment must fit within one UTC day", requestId: request.id } });
+      if (!fitsSingleLocalDay(startsAt, endsAt, hospitalTimezone)) {
+        response.status(400).json({ error: { code: "CROSSES_DAY_BOUNDARY", message: `Appointment must fit within one day in ${hospitalTimezone}`, requestId: request.id } });
         return;
       }
 
@@ -367,15 +370,17 @@ export function createAppointmentRouter(pool: Pool, config: ServiceConfig): Rout
 
       const localStart = startsAt.toISOString();
       const localEnd = endsAt.toISOString();
+      const startParts = getLocalParts(startsAt, hospitalTimezone);
+      const endLastParts = getLocalParts(new Date(endsAt.getTime() - 1), hospitalTimezone);
       const availability = await client.query(
         `SELECT id FROM doctor_availability
          WHERE hospital_id = $1 AND doctor_id = $2 AND department_id = $3
-           AND weekday = EXTRACT(DOW FROM ($4::timestamptz AT TIME ZONE 'UTC'))::smallint
+           AND weekday = $4::smallint
            AND status = 'active'
-           AND starts_at <= ($4::timestamptz AT TIME ZONE 'UTC')::time
-           AND ends_at >= (($5::timestamptz - interval '1 millisecond') AT TIME ZONE 'UTC')::time
+           AND starts_at <= $5::time
+           AND ends_at >= $6::time
          LIMIT 1`,
-        [hospitalId, input.doctorId, input.departmentId, localStart, localEnd]
+        [hospitalId, input.doctorId, input.departmentId, startParts.weekday, startParts.time, endLastParts.time]
       );
       if (!availability.rowCount) {
         await client.query("ROLLBACK");
@@ -522,7 +527,7 @@ export function createAppointmentRouter(pool: Pool, config: ServiceConfig): Rout
           [hospitalId, doctorId, range.from, range.to]
         )
       ]);
-      response.json({ availability: availability.rows, appointments: appointments.rows, range });
+      response.json({ timezone: hospitalTimezone, availability: availability.rows, appointments: appointments.rows, range });
     } catch (error) {
       next(error);
     }

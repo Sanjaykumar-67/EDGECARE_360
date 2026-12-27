@@ -8,12 +8,32 @@ const cloudUrl = process.env.PHASE4_CLOUD_URL ?? 'http://localhost:5173/cloud'
 const cloudEmail = process.env.SUPER_ADMIN_EMAIL ?? 'superadmin@edgecare.test'
 const cloudPassword = process.env.SUPER_ADMIN_PASSWORD
 
-const hospitals = ['a', 'b', 'c'].map((id) => ({
+const hospitals = [
+  { id: 'a', tz: 'UTC' },
+  { id: 'b', tz: 'America/New_York' },
+  { id: 'c', tz: 'Asia/Kolkata' }
+].map(({ id, tz }) => ({
   id,
+  tz,
   baseUrl: process.env[`PHASE4_HOSPITAL_${id.toUpperCase()}_URL`] ?? `http://localhost:5173/hospital-${id}`,
   email: process.env[`PHASE4_HOSPITAL_${id.toUpperCase()}_EMAIL`] ?? `admin@hospital-${id}.test`,
   password: process.env[`HOSPITAL_${id.toUpperCase()}_BOOTSTRAP_ADMIN_PASSWORD`]
 }))
+
+function localHourToUtc(dayDate, localHour, timeZone) {
+  // Find the UTC timestamp matching localHour:00 on dayDate in the target IANA timezone
+  const ymd = dayDate.toISOString().slice(0, 10)
+  for (let offsetH = -12; offsetH <= 14; offsetH += 0.5) {
+    const candidate = new Date(Date.parse(`${ymd}T${String(localHour).padStart(2, '0')}:00:00.000Z`) - offsetH * 3_600_000)
+    const parts = new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(candidate)
+    const m = Object.fromEntries(parts.map((p) => [p.type, p.value]))
+    const hh = m.hour === '24' ? '00' : m.hour
+    if (`${m.year}-${m.month}-${m.day}` === ymd && hh === String(localHour).padStart(2, '0') && m.minute === '00') {
+      return candidate
+    }
+  }
+  return new Date(`${ymd}T${String(localHour).padStart(2, '0')}:00:00.000Z`)
+}
 
 async function api(baseUrl, path, token, init = {}) {
   const headers = new Headers(init.headers)
@@ -182,11 +202,9 @@ test('Phase 4 appointment operations remain isolated at each hospital edge', { s
     })
     assert.equal(recepAvailDenied.response.status, 403, `${hospital.id}: receptionist cannot create availability`)
 
-    // Validation failures
-    const slot = new Date(day)
-    slot.setUTCHours(10, 0, 0, 0)
-    const outsideSlot = new Date(day)
-    outsideSlot.setUTCHours(18, 0, 0, 0)
+    // Validation failures (computed in each hospital's configured IANA timezone)
+    const slot = localHourToUtc(day, 10, hospital.tz)
+    const outsideSlot = localHourToUtc(day, 18, hospital.tz)
     const booking = { patientId, doctorId, departmentId, startsAt: slot.toISOString(), durationMinutes: 30, reason: 'Synthetic consultation' }
 
     const invalidPatient = await api(hospital.baseUrl, '/appointments', recepToken, {

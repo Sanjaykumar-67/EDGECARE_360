@@ -19,6 +19,7 @@ const commonEnvSchema = z.object({
 const edgeEnvSchema = z.object({
   HOSPITAL_ID: z.string().uuid(),
   HOSPITAL_NAME: z.string().min(1),
+  HOSPITAL_TIMEZONE: z.string().min(1).default("UTC"),
   EDGE_NODE_ID: z.string().uuid(),
   CLOUD_API_URL: z.string().url().optional(),
   EDGE_SYNC_INTERVAL_MS: z.coerce.number().int().min(1000).max(300_000).default(10_000)
@@ -43,6 +44,7 @@ export interface ServiceConfig {
   edgeEndpoints?: Record<string, string>;
   hospitalId?: string;
   hospitalName?: string;
+  hospitalTimezone?: string;
   edgeNodeId?: string;
   cloudApiUrl?: string;
   edgeSyncIntervalMs?: number;
@@ -76,6 +78,7 @@ export function parseServiceConfig(
     ...(edge && {
       hospitalId: edge.HOSPITAL_ID,
       hospitalName: edge.HOSPITAL_NAME,
+      hospitalTimezone: edge.HOSPITAL_TIMEZONE,
       edgeNodeId: edge.EDGE_NODE_ID,
       ...(edge.CLOUD_API_URL && { cloudApiUrl: edge.CLOUD_API_URL.replace(/\/+$/, "") }),
       edgeSyncIntervalMs: edge.EDGE_SYNC_INTERVAL_MS

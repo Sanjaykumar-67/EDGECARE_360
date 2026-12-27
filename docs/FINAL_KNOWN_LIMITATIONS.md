@@ -1,0 +1,10 @@
+# EdgeCare 360 — Final Known Limitations
+
+1. **Edge-to-cloud mutual TLS (mTLS)**: Prototype authenticates machine-to-machine sync using an HMAC-SHA256 derived `x-edge-sync-key` (`timingSafeEqual`) over internal Docker networking. Full mTLS client certificates and secret rotation via KMS/Vault are required for production deployments.
+2. **Playwright browser E2E automation**: Playwright (`PW_MISSING`) is not installed in this environment. All API, RBAC, concurrency, offline/recovery, lab persistence, and E2E workflows are verified via automated Node.js integration tests, while browser UI checks are manual via `docs/FINAL_DEMO_GUIDE.md`.
+3. **Loopback benchmark network**: `bench-final.mjs` measures performance over Docker Desktop loopback (`localhost:5173`), not a geographically distributed WAN. Local edge and cloud read latencies are therefore close; WAN RTT simulation is a future enhancement.
+4. **Streaming multipart lab uploads**: Lab report uploads currently validate MIME, extension, path safety, and a 5 MB decoded limit via JSON base64 (`8 MB` Nginx & Express body cap). Streaming `multipart/form-data` would reduce memory overhead for larger payloads.
+5. **FHIR interoperability**: HL7 FHIR R4 resource mapping (`Patient`, `Encounter`, `Observation`) is not implemented in this prototype and no FHIR compliance claim is made.
+6. **Clinical safety scope**: Urgency categories and bed recommendations are strictly staff-assigned/staff-confirmed operational aids. No automated diagnosis, autonomous clinical triage, or regulatory compliance certification is claimed.
+7. **Direct API host ports**: On some Docker Desktop configurations, direct host-port bindings (`9000`, `8001–8003`) are unavailable; the same-origin Nginx proxy (`http://localhost:5173/{cloud,hospital-a,hospital-b,hospital-c}`) is the canonical supported entry point.
+8. **Optional forecasting microservice**: A Python/FastAPI historical bed-demand forecasting service was left out to avoid unnecessary complexity; all operational metrics run in Node.js + PostgreSQL.

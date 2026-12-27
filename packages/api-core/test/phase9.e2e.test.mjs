@@ -152,8 +152,14 @@ test('Phase 9 complete end-to-end workflow + offline recovery', { skip: !enabled
       try { if ((await fetch(`${baseCloud}/api/v1/health`)).ok) break } catch { /* retry */ }
       await sleep(1000)
     }
-    await api(baseA, '/edge/sync-now', adminA, { method: 'POST' })
-    assert.equal(psqlScalar('edgecare-360-hospital-a-db-1', `SELECT status FROM sync_outbox WHERE entity_id = '${offId}' LIMIT 1;`), 'SYNCED')
+    let syncedState = 'PENDING'
+    for (let i = 0; i < 12; i += 1) {
+      await api(baseA, '/edge/sync-now', adminA, { method: 'POST' })
+      syncedState = psqlScalar('edgecare-360-hospital-a-db-1', `SELECT status FROM sync_outbox WHERE entity_id = '${offId}' LIMIT 1;`)
+      if (syncedState === 'SYNCED') break
+      await sleep(1000)
+    }
+    assert.equal(syncedState, 'SYNCED')
     assert.equal(psqlScalar('edgecare-360-cloud-db-1', `SELECT COUNT(*) FROM edge_sync_events WHERE entity_id = '${offId}';`), '1')
   } finally {
     execSync('docker compose start cloud-api', { stdio: 'ignore' })

@@ -89,7 +89,9 @@ services:
       PGPASSWORD: ${HOSPITAL_A_DB_PASSWORD:?Set HOSPITAL_A_DB_PASSWORD in .env}
       HOSPITAL_ID: ${HOSPITAL_A_ID:-10000000-0000-4000-8000-000000000001}
       HOSPITAL_NAME: ${HOSPITAL_A_NAME:-Northstar General}
+      HOSPITAL_TIMEZONE: ${HOSPITAL_A_TIMEZONE:-UTC}
       EDGE_NODE_ID: ${EDGE_NODE_A_ID:-20000000-0000-4000-8000-000000000001}
+      LAB_REPORT_DIR: /data/lab-reports
       CLOUD_API_URL: ${CLOUD_API_URL:-http://cloud-api:9000}
       EDGE_SYNC_INTERVAL_MS: ${EDGE_SYNC_INTERVAL_MS:-5000}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
@@ -98,6 +100,8 @@ services:
       EDGE_ENDPOINTS_JSON: '{"${HOSPITAL_A_ID:-10000000-0000-4000-8000-000000000001}":"http://hospital-a-edge:8001","${HOSPITAL_B_ID:-10000000-0000-4000-8000-000000000002}":"http://hospital-b-edge:8002","${HOSPITAL_C_ID:-10000000-0000-4000-8000-000000000003}":"http://hospital-c-edge:8003"}'
     ports:
       - "0.0.0.0:${HOSPITAL_A_API_PORT:-8001}:8001"
+    volumes:
+      - hospital-a-labs:/data/lab-reports
     depends_on:
       hospital-a-db:
         condition: service_healthy
@@ -149,7 +153,9 @@ services:
       PGPASSWORD: ${HOSPITAL_B_DB_PASSWORD:?Set HOSPITAL_B_DB_PASSWORD in .env}
       HOSPITAL_ID: ${HOSPITAL_B_ID:-10000000-0000-4000-8000-000000000002}
       HOSPITAL_NAME: ${HOSPITAL_B_NAME:-Riverside Medical}
+      HOSPITAL_TIMEZONE: ${HOSPITAL_B_TIMEZONE:-America/New_York}
       EDGE_NODE_ID: ${EDGE_NODE_B_ID:-20000000-0000-4000-8000-000000000002}
+      LAB_REPORT_DIR: /data/lab-reports
       CLOUD_API_URL: ${CLOUD_API_URL:-http://cloud-api:9000}
       EDGE_SYNC_INTERVAL_MS: ${EDGE_SYNC_INTERVAL_MS:-5000}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
@@ -158,6 +164,8 @@ services:
       EDGE_ENDPOINTS_JSON: '{"${HOSPITAL_A_ID:-10000000-0000-4000-8000-000000000001}":"http://hospital-a-edge:8001","${HOSPITAL_B_ID:-10000000-0000-4000-8000-000000000002}":"http://hospital-b-edge:8002","${HOSPITAL_C_ID:-10000000-0000-4000-8000-000000000003}":"http://hospital-c-edge:8003"}'
     ports:
       - "0.0.0.0:${HOSPITAL_B_API_PORT:-8002}:8002"
+    volumes:
+      - hospital-b-labs:/data/lab-reports
     depends_on:
       hospital-b-db:
         condition: service_healthy
@@ -209,7 +217,9 @@ services:
       PGPASSWORD: ${HOSPITAL_C_DB_PASSWORD:?Set HOSPITAL_C_DB_PASSWORD in .env}
       HOSPITAL_ID: ${HOSPITAL_C_ID:-10000000-0000-4000-8000-000000000003}
       HOSPITAL_NAME: ${HOSPITAL_C_NAME:-Hillview Hospital}
+      HOSPITAL_TIMEZONE: ${HOSPITAL_C_TIMEZONE:-Asia/Kolkata}
       EDGE_NODE_ID: ${EDGE_NODE_C_ID:-20000000-0000-4000-8000-000000000003}
+      LAB_REPORT_DIR: /data/lab-reports
       CLOUD_API_URL: ${CLOUD_API_URL:-http://cloud-api:9000}
       EDGE_SYNC_INTERVAL_MS: ${EDGE_SYNC_INTERVAL_MS:-5000}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
@@ -218,6 +228,8 @@ services:
       EDGE_ENDPOINTS_JSON: '{"${HOSPITAL_A_ID:-10000000-0000-4000-8000-000000000001}":"http://hospital-a-edge:8001","${HOSPITAL_B_ID:-10000000-0000-4000-8000-000000000002}":"http://hospital-b-edge:8002","${HOSPITAL_C_ID:-10000000-0000-4000-8000-000000000003}":"http://hospital-c-edge:8003"}'
     ports:
       - "0.0.0.0:${HOSPITAL_C_API_PORT:-8003}:8003"
+    volumes:
+      - hospital-c-labs:/data/lab-reports
     depends_on:
       hospital-c-db:
         condition: service_healthy
@@ -257,6 +269,9 @@ volumes:
   hospital-a-db-data:
   hospital-b-db-data:
   hospital-c-db-data:
+  hospital-a-labs:
+  hospital-b-labs:
+  hospital-c-labs:
 
 networks:
   web-network:

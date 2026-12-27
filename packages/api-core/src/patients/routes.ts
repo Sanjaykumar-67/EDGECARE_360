@@ -1,5 +1,5 @@
-import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
-import { basename, join } from "node:path";
+import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { basename, join, resolve, sep } from "node:path";
 import { randomBytes, randomUUID } from "node:crypto";
 import { Router } from "express";
 import { z } from "zod";
@@ -60,6 +60,26 @@ const dischargeInput = z.object({ encounterId: z.string().uuid().nullable().opti
 function identifier(hospitalId: string): string {
   const suffix = hospitalId.replace(/-/g, "").slice(0, 6).toUpperCase();
   return `PT-${suffix}-${randomBytes(4).toString("hex").toUpperCase()}`;
+}
+
+const allowedLabExtensions: Record<string, string[]> = {
+  "application/pdf": [".pdf"],
+  "image/jpeg": [".jpg", ".jpeg"],
+  "image/png": [".png"],
+  "text/plain": [".txt"]
+};
+
+function getLabBaseDir(): string {
+  return resolve(process.env.LAB_REPORT_DIR || "/data/lab-reports");
+}
+
+function safeLabPath(baseDir: string, hospitalId: string, patientId: string, fileName: string): string {
+  const safeName = basename(fileName).replace(/[^a-zA-Z0-9_.-]/g, "_");
+  const target = resolve(join(baseDir, hospitalId, patientId, safeName));
+  if (!target.startsWith(`${baseDir}${sep}`)) {
+    throw new Error("Invalid lab storage path");
+  }
+  return target;
 }
 
 export function createPatientRouter(pool: Pool, config: ServiceConfig): Router {
@@ -220,9 +240,9 @@ export function createPatientRouter(pool: Pool, config: ServiceConfig): Router {
       const patient=await client.query("SELECT id FROM patients WHERE id=$1 AND hospital_id=$2",[request.params.patientId,hospitalId]);if(!patient.rowCount){await client.query("ROLLBACK");response.status(404).json({error:{code:"NOT_FOUND",message:"Patient not found",requestId:request.id}});return;}
       if(input.encounterId){const encounter=await client.query("SELECT id FROM encounters WHERE id=$1 AND patient_id=$2 AND hospital_id=$3",[input.encounterId,request.params.patientId,hospitalId]);if(!encounter.rowCount){await client.query("ROLLBACK");response.status(404).json({error:{code:"INVALID_ENCOUNTER",message:"Encounter not found for patient",requestId:request.id}});return;}}
       let content:Buffer|null=null;if(input.contentBase64){content=Buffer.from(input.contentBase64,"base64");if(content.length>5*1024*1024){await client.query("ROLLBACK");response.status(413).json({error:{code:"FILE_TOO_LARGE",message:"Lab report exceeds 5 MB",requestId:request.id}});return;}}
-      const id=randomUUID();const storageKey=`${hospitalId}/${request.params.patientId}/${id}/${basename(input.fileName).replace(/[^a-zA-Z0-9_.-]/g,"_")}`;
+      const id=randomUUID();const safeFileName=basename(input.fileName).replace(/[^a-zA-Z0-9_.-]/g,"_");const ext=safeFileName.includes(".")?safeFileName.slice(safeFileName.lastIndexOf(".")).toLowerCase():"";if(!(allowedLabExtensions[input.mimeType]??[]).includes(ext)){await client.query("ROLLBACK");response.status(400).json({error:{code:"INVALID_FILE_EXTENSION",message:"File extension does not match MIME type",requestId:request.id}});return;}const storageKey=`${hospitalId}/${request.params.patientId}/${id}/${safeFileName}`;
       const result=await client.query(`INSERT INTO lab_reports (id,hospital_id,patient_id,encounter_id,title,report_type,mime_type,size_bytes,storage_key,uploaded_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id,hospital_id,patient_id,encounter_id,title,report_type,mime_type,size_bytes,created_at`,[id,hospitalId,request.params.patientId,input.encounterId??null,input.title,input.reportType,input.mimeType,content?.length??0,storageKey,context.user.id]);
-      if(content){const dir=join(process.env.LAB_REPORT_DIR||"/tmp/edgecare-lab-reports",hospitalId,request.params.patientId);await mkdir(dir,{recursive:true,mode:0o700});await writeFile(join(dir,`${id}-${basename(input.fileName).replace(/[^a-zA-Z0-9_.-]/g,"_")}`),content,{mode:0o600});}
+      if(content){const baseDir=getLabBaseDir();const filePath=safeLabPath(baseDir,hospitalId,request.params.patientId,`${id}-${safeFileName}`);await mkdir(resolve(join(baseDir,hospitalId,request.params.patientId)),{recursive:true,mode:0o700});await writeFile(filePath,content,{mode:0o600});}
       await writeAudit(client,context,"lab_report.uploaded","lab_report",id,"success",request.id,{patientId:request.params.patientId,mimeType:input.mimeType,sizeBytes:content?.length??0});
       await enqueueOutboxEvent(client, config, { entityType: "lab_report", entityId: id, eventType: "lab_report.uploaded", payload: { reportType: input.reportType, mimeType: input.mimeType, sizeBytes: content?.length ?? 0 } });
       await client.query("COMMIT");response.status(201).json({labReport:result.rows[0]});
@@ -230,7 +250,7 @@ export function createPatientRouter(pool: Pool, config: ServiceConfig): Router {
   });
 
   router.get("/lab-reports/:reportId/download", ...labUploader, async (request,response,next)=>{
-    try{const report=await pool.query("SELECT * FROM lab_reports WHERE id=$1 AND hospital_id=$2",[request.params.reportId,hospitalId]);if(!report.rowCount){response.status(404).json({error:{code:"NOT_FOUND",message:"Lab report not found",requestId:request.id}});return;}const row=report.rows[0];const fileName=row.storage_key.split("/").pop();const privateDir=join(process.env.LAB_REPORT_DIR||"/tmp/edgecare-lab-reports",hospitalId,row.patient_id);const files=await (await import("node:fs/promises")).readdir(privateDir).catch(()=>[] as string[]);const match=files.find((name:string)=>name.startsWith(`${row.id}-`));if(!match){response.status(404).json({error:{code:"FILE_NOT_FOUND",message:"Lab report file unavailable",requestId:request.id}});return;}const buffer=await readFile(join(privateDir,match));const context=getAuth(response);await writeAudit(pool,context,"lab_report.downloaded","lab_report",row.id,"success",request.id,{patientId:row.patient_id});response.setHeader("Content-Type",row.mime_type);response.setHeader("Content-Disposition",`attachment; filename="${fileName}"`);response.send(buffer);}catch(error){next(error);}
+    try{const report=await pool.query("SELECT * FROM lab_reports WHERE id=$1 AND hospital_id=$2",[request.params.reportId,hospitalId]);if(!report.rowCount){response.status(404).json({error:{code:"NOT_FOUND",message:"Lab report not found",requestId:request.id}});return;}const row=report.rows[0];const fileName=basename(row.storage_key.split("/").pop()||"report");const baseDir=getLabBaseDir();const privateDir=resolve(join(baseDir,hospitalId,row.patient_id));if(!privateDir.startsWith(`${baseDir}${sep}`)){response.status(400).json({error:{code:"INVALID_PATH",message:"Invalid report path",requestId:request.id}});return;}const files=await readdir(privateDir).catch(()=>[] as string[]);const match=files.find((name:string)=>name.startsWith(`${row.id}-`));if(!match){response.status(404).json({error:{code:"FILE_NOT_FOUND",message:"Lab report file unavailable",requestId:request.id}});return;}const buffer=await readFile(safeLabPath(baseDir,hospitalId,row.patient_id,match));const context=getAuth(response);await writeAudit(pool,context,"lab_report.downloaded","lab_report",row.id,"success",request.id,{patientId:row.patient_id});response.setHeader("Content-Type",row.mime_type);response.setHeader("Content-Disposition",`attachment; filename="${fileName.replace(/[^a-zA-Z0-9_.-]/g,"_")}"`);response.setHeader("X-Content-Type-Options","nosniff");response.send(buffer);}catch(error){next(error);}
   });
 
   router.post("/:patientId/discharge-summaries", ...clinicalWriter, async (request,response,next)=>{
